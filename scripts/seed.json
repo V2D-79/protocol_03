@@ -1,0 +1,74 @@
+// SwasthQueue seed data (synthetic ONLY).
+// Hospitals around Sangli/Miraj/Kolhapur/Pune (Maharashtra) and demo patients
+// "Demo Patient 1..20" with phones 9000000001..9000000020.
+// The seed script writes with a database secret (admin) so rules don't block it.
+
+export const STAFF_CODE = 'DEMO-STAFF-2026';
+
+export const DEMO_HOSPITALS = [
+  {
+    id: 'HSP-SAN01',
+    name: 'Sangli Civil Hospital (Demo)',
+    type: 'Government Hospital',
+    address: 'Rajwada Chowk, Sangli, Maharashtra 416416',
+    description: 'Demo synthetic hospital — general OPD.',
+    phone: '0233-2000001',
+    lat: 16.8524, lng: 74.5815,
+    workingHours: { start: '09:00', end: '17:00' },
+    slotMinutes: 30, slotCapacity: 10, bookingDaysAhead: 7,
+    ownerUid: null, createdAt: 1700000000000,
+  },
+  {
+    id: 'HSP-MIR01',
+    name: 'Miraj Care Clinic (Demo)',
+    type: 'Clinic',
+    address: 'Station Road, Miraj, Maharashtra 416410',
+    description: 'Demo synthetic clinic.',
+    phone: '0233-2000002',
+    lat: 16.8245, lng: 74.6297,
+    workingHours: { start: '10:00', end: '18:00' },
+    slotMinutes: 20, slotCapacity: 8, bookingDaysAhead: 7,
+    ownerUid: null, createdAt: 1700000000000,
+  },
+  {
+    id: 'HSP-KOP01',
+    name: 'Kolhapur Multi-Speciality (Demo)',
+    type: 'Private Hospital',
+    address: 'Tarabai Park, Kolhapur, Maharashtra 416003',
+    description: 'Demo synthetic private hospital.',
+    phone: '0231-2000003',
+    lat: 16.7050, lng: 74.2433,
+    workingHours: { start: '08:00', end: '20:00' },
+    slotMinutes: 30, slotCapacity: 15, bookingDaysAhead: 14,
+    ownerUid: null, createdAt: 1700000000000,
+  },
+  {
+    id: 'HSP-PUN01',
+    name: 'Pune City Health Centre (Demo)',
+    type: 'Primary Health Centre',
+    address: 'Shivajinagar, Pune, Maharashtra 411005',
+    description: 'Demo synthetic PHC.',
+    phone: '020-2000004',
+    lat: 18.5236, lng: 73.8478,
+    workingHours: { start: '09:00', end: '16:00' },
+    slotMinutes: 15, slotCapacity: 12, bookingDaysAhead: 7,
+    ownerUid: null, createdAt: 1700000000000,
+  },
+];
+
+export const DEMO_PATIENTS = Array.from({ length: 20 }, (_, i) => ({
+  usid: `UH-D${String(i + 1).padStart(5, '0')}`,
+  uid: null,
+  name: `Demo Patient ${i + 1}`,
+  age: 20 + i,
+  gender: i % 2 === 0 ? 'Male' : 'Female',
+  bloodGroup: ['A+', 'B+', 'O+', 'AB+'][i % 4],
+  phone: `90000000${String(i + 1).padStart(2, '0')}`,
+  address: 'Demo Address, Sangli, Maharashtra',
+  problem: '',
+  relatives: { r1: { name: 'Demo Relative', phone: '9000000100' } },
+  photo: null,
+  createdBy: 'reception',
+  createdAt: 1700000000000,
+  updatedAt: 1700000000000,
+}));

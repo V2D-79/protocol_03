@@ -1,0 +1,264 @@
+{
+  "rules": {
+    // ------------------------------------------------------------------
+    // SwasthQueue Realtime Database rules (prototype).
+    // Roles: patient + staff. Staff role is only allowed when
+    // /staffCodes/{code} exists (checked via the "_staffCode" field the
+    // client sends once at signup; clients can never READ /staffCodes).
+    // ------------------------------------------------------------------
+    "users": {
+      "$uid": {
+        ".read": "auth !== null && auth.uid === $uid",
+        ".write": "
+          auth !== null && auth.uid === $uid
+          && !newData.hasChildren(['role']) === false
+          && (
+            // create: role set once, staff role needs a valid staff code
+            (!data.exists()
+              && (
+                (newData.child('role').val() === 'patient')
+                || (newData.child('role').val() === 'staff'
+                    && newData.child('_staffCode').exists()
+                    && root.child('staffCodes').child(newData.child('_staffCode').val()).exists())
+              )
+            )
+            // update: role must not change
+            || (data.exists()
+              && (!newData.child('role').exists() || newData.child('role').val() === data.child('role').val())
+              && (data.child('role').val() !== 'staff' || !newData.child('role').exists()
+                  || newData.child('role').val() === data.child('role').val()))
+          )
+        ",
+        "role": { ".validate": "newData.val() === 'patient' || newData.val() === 'staff'" },
+        "_staffCode": { ".validate": "newData.isString()" },
+        "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
+        "hospitalId": {
+          ".validate": "newData.isString() || !newData.exists()",
+          ".write": "auth !== null && auth.uid === $uid && (newData.val() === null || root.child('hospitals').child(newData.val()).child('ownerUid').val() === auth.uid)"
+        },
+        "usid": { ".validate": "newData.isString()" },
+        "loginId": { ".validate": "newData.isString()" },
+        "createdAt": { ".validate": "newData.isNumber() || !newData.exists()" }
+      }
+    },
+
+    // Staff codes: only rules can read; nobody writes from the client.
+    "staffCodes": {
+      ".read": false,
+      ".write": false,
+      "$code": { ".validate": "newData.isBoolean()" }
+    },
+
+    // USID -> uid map: own entry only.
+    "usidByUid": {
+      "$uid": {
+        ".read": "auth !== null && auth.uid === $uid",
+        ".write": "auth !== null && auth.uid === $uid && !data.exists() && newData.isString() && newData.val().length === 9"
+      }
+    },
+
+    // Patients: owner can read/write; staff can read all + create reception-made records.
+    "patients": {
+      "$usid": {
+        ".read": "auth !== null && (data.child('uid').val() === auth.uid || auth.token.role === 'staff' || root.child('users').child(auth.uid).child('role').val() === 'staff')",
+        ".write": "
+          auth !== null && (
+            (data.exists() && data.child('uid').val() === auth.uid)
+            || (!data.exists() && newData.child('uid').val() === auth.uid)
+            || (auth !== null && root.child('users').child(auth.uid).child('role').val() === 'staff'
+                && (!data.exists() || data.child('createdBy').val() === 'reception'))
+                && newData.child('createdBy').val() === 'reception')
+          )
+        ",
+        "usid": { ".validate": "newData.isString() && newData.val() === $usid" },
+        "uid": { ".validate": "newData.isString() || newData.val() === null" },
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100" },
+        "age": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 120" },
+        "gender": { ".validate": "newData.isString()" },
+        "bloodGroup": { ".validate": "newData.isString()" },
+        "phone": { ".validate": "newData.isString()" },
+        "address": { ".validate": "newData.isString()" },
+        "problem": { ".validate": "newData.isString()" },
+        "photo": { ".validate": "newData.isString() || newData.val() === null" },
+        "createdBy": { ".validate": "newData.val() === 'self' || newData.val() === 'reception'" },
+        "createdAt": { ".validate": "newData.val() === now" },
+        "updatedAt": { ".validate": "newData.isNumber()" }
+      }
+    },
+
+    // Hospitals: public read (guest map); writes only by the owner staff.
+    "hospitals": {
+      ".read": true,
+      ".indexOn": ["name"],
+      "$hospitalId": {
+        ".write": "
+          auth !== null
+          && root.child('users').child(auth.uid).child('role').val() === 'staff'
+          && (
+            (!data.exists() && !root.child('users').child(auth.uid).child('hospitalId').exists())
+            || (data.exists() && data.child('ownerUid').val() === auth.uid)
+          )
+        ",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0" },
+        "type": { ".validate": "newData.isString()" },
+        "lat": { ".validate": "newData.isNumber()" },
+        "lng": { ".validate": "newData.isNumber()" },
+        "slotMinutes": { ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 240" },
+        "slotCapacity": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 200" },
+        "workingHours": {
+          "start": { ".validate": "newData.isString()" },
+          "end": { ".validate": "newData.isString()" }
+        },
+        "ownerUid": { ".validate": "newData.val() === auth.uid" }
+      }
+    },
+
+    // Hospital ID uniqueness marker (only used with transactions).
+    "hospitalIdExists": {
+      "$hid": {
+        ".read": "auth !== null",
+        ".write": "
+          auth !== null
+          && root.child('users').child(auth.uid).child('role').val() === 'staff'
+          && !data.exists()
+          && newData.val() === true
+        "
+      }
+    },
+
+    // PUBLIC QUEUE: token numbers and statuses ONLY (no names/phones/USIDs).
+    "publicQueue": {
+      "$hospitalId": {
+        "$date": {
+          ".read": true,
+          ".write": "
+            auth !== null
+            && (
+              root.child('hospitals').child($hospitalId).child('ownerUid').val() === auth.uid
+              || root.child('users').child(auth.uid).child('role').val() === 'staff'
+            )
+          ",
+          "tokens": {
+            "$tokenNo": {
+              // Patients may CREATE their own waiting entry once; otherwise staff only.
+              ".write": "
+                auth !== null
+                && (
+                  (!data.exists() && newData.child('status').val() === 'waiting')
+                  || root.child('hospitals').child($hospitalId).child('ownerUid').val() === auth.uid
+                )
+              ",
+              "status": { ".validate": "newData.val() === 'waiting' || newData.val() === 'called' || newData.val() === 'skipped' || newData.val() === 'served' || newData.val() === 'cancelled'" },
+              "$other": { ".validate": false }
+            }
+          },
+          "call": {
+            ".validate": "newData.hasChildren(['tokenNo','eventId','type','at'])",
+            "tokenNo": { ".validate": "newData.isNumber()" },
+            "eventId": { ".validate": "newData.isString()" },
+            "type": { ".validate": "newData.val() === 'call' || newData.val() === 'recall' || newData.val() === 'repeat'" },
+            "at": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          },
+          "stats": {
+            "avgServiceSec": { ".validate": "newData.isNumber()" },
+            "samples": { ".validate": "newData.isNumber()" }
+          },
+          "durations": {
+            "$k": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 21600" }
+          },
+          "updatedAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    // Counters: only +1 increments (staff or booking patients), read for authed users.
+    "counters": {
+      "$hospitalId": {
+        "$date": {
+          ".read": "auth !== null",
+          "lastToken": {
+            ".write": "auth !== null && newData.isNumber() && (!data.exists() || newData.val() === data.val() + 1)"
+          }
+        }
+      }
+    },
+
+    // Slot counts: only +1 (reserve) or -1 (release) steps.
+    "slotCounts": {
+      "$hospitalId": {
+        "$date": {
+          ".read": "auth !== null",
+          "$slotId": {
+            ".write": "auth !== null && newData.isNumber() && newData.val() >= 0 && (!data.exists() || Math.abs(newData.val() - data.val()) === 1)"
+          }
+        }
+      }
+    },
+
+    // Appointments: patients read/create/cancel their own; staff manage their hospital's.
+    "appointments": {
+      "$appointmentId": {
+        ".read": "
+          auth !== null
+          && (data.child('uid').val() === auth.uid
+              || root.child('hospitals').child(data.child('hospitalId').val()).child('ownerUid').val() === auth.uid)
+        ",
+        ".write": "
+          auth !== null
+          && (
+            (data.exists() && (
+              (data.child('uid').val() === auth.uid
+                && (!newData.exists() || newData.child('status').val() === 'cancelled'
+                    || (newData.child('status').val() === data.child('status').val()
+                        && (newData.child('status').val() === 'waiting'))))
+                && (data.child('status').val() === 'waiting' || (data.child('status').val() === 'skipped' && false)))
+              || root.child('hospitals').child(data.child('hospitalId').val()).child('ownerUid').val() === auth.uid
+            ))
+            || (!data.exists() && (
+              newData.child('uid').val() === auth.uid
+              || root.child('users').child(auth.uid).child('role').val() === 'staff'
+            ))
+          )
+        ",
+        "status": { ".validate": "newData.val() === 'waiting' || newData.val() === 'called' || newData.val() === 'skipped' || newData.val() === 'served' || newData.val() === 'cancelled'" },
+        "source": { ".validate": "newData.val() === 'online' || newData.val() === 'reception' || newData.val() === 'walkin'" },
+        "tokenNo": { ".validate": "newData.isNumber() && newData.val() >= 1" },
+        "date": { ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)" },
+        "slotStart": { ".validate": "newData.isString() || newData.val() === null" },
+        "hospitalId": { ".validate": "newData.isString()" },
+        "patientName": { ".validate": "newData.isString()" },
+        "patientPhone": { ".validate": "newData.isString()" },
+        "problem": { ".validate": "newData.isString()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "updatedAt": { ".validate": "newData.isNumber()" },
+        "calledAt": { ".validate": "newData.isNumber() || newData.val() === null" },
+        "servedAt": { ".validate": "newData.isNumber() || newData.val() === null" },
+        "skipCount": { ".validate": "newData.isNumber()" },
+        "outOfOrder": { ".validate": "newData.isBoolean()" }
+      }
+    },
+
+    // Index nodes mirror appointment access.
+    "hospitalAppointments": {
+      "$hospitalId": {
+        "$date": {
+          ".read": "auth !== null && root.child('hospitals').child($hospitalId).child('ownerUid').val() === auth.uid",
+          "$appointmentId": {
+            ".write": "auth !== null && (root.child('hospitals').child($hospitalId).child('ownerUid').val() === auth.uid || (newData.val() === true && root.child('users').child(auth.uid).child('role').val() === 'staff'))"
+          }
+        }
+      }
+    },
+
+    "userAppointments": {
+      "$uid": {
+        ".read": "auth !== null && auth.uid === $uid",
+        "$appointmentId": {
+          ".write": "auth !== null && auth.uid === $uid && (newData.val() === true || !newData.exists())"
+        }
+      }
+    }
+  }
+}

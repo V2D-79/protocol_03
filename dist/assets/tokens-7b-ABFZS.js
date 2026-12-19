@@ -1,0 +1,1 @@
+import{r as s,d as a,a as u}from"./index-3a2yVI0M.js";const c=101;async function m(n,e){const o=s(a,`counters/${n}/${e}/lastToken`),t=await u(o,r=>(typeof r=="number"?r:c-1)+1);if(!t.committed)throw new Error("token counter failed");return t.snapshot.val()}async function d(n,e){return!0}export{c as FIRST_TOKEN,m as issueTokenNumber,d as releaseTokenNumber};
